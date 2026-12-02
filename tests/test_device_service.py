@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timezone
 
 import pytest
@@ -9,6 +10,7 @@ from app.services.device_service import (
     DeviceNotFoundError,
     DeviceService,
 )
+from app.services.probe import simulate_device_probe
 
 
 @pytest.fixture
@@ -31,6 +33,36 @@ def test_registration_and_lookup(service, device):
     assert registered.status == "online"
     assert service.get(device.device_id) == registered
     assert service.list() == [registered]
+
+
+def test_empty_summary(service):
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 0,
+        "online_count": 0,
+        "offline_count": 0,
+        "device_types": [],
+    }
+
+
+def test_simulated_probe():
+    assert asyncio.run(simulate_device_probe("RTR-101")) == {
+        "device_id": "RTR-101",
+        "reachable": True,
+        "simulated": True,
+    }
+
+
+def test_populated_summary(service, device):
+    service.register(device.model_copy(update={"device_type": "switch"}))
+    service.register(device.model_copy(update={"device_id": "RTR-102", "device_type": "router"}))
+    service.register(device.model_copy(update={"device_id": "SW-103", "device_type": "switch"}))
+    service.update_status("RTR-102", "offline")
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 3,
+        "online_count": 2,
+        "offline_count": 1,
+        "device_types": ["router", "switch"],
+    }
 
 
 def test_duplicate_registration(service, device):

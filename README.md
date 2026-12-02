@@ -13,7 +13,7 @@ python -m pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs for the six endpoints or http://127.0.0.1:8000/openapi.json for the generated contract. FastAPI builds the OpenAPI schema from route declarations, response codes, and Pydantic models.
+Open http://127.0.0.1:8000/docs for the API endpoints or http://127.0.0.1:8000/openapi.json for the generated contract. FastAPI builds the OpenAPI schema from route declarations, response codes, and Pydantic models.
 
 ## Swagger walkthrough
 
@@ -33,10 +33,16 @@ Expect 201. In `PATCH /devices/{device_id}/status`, enter `RTR-101` and submit `
 
 Memory is local to the application process and resets on restart. Restart for a clean walkthrough or use another ID. Multiple worker processes do not share data.
 
+`GET /devices/summary` reports device counts and sorted unique types. `GET /devices/{device_id}/probe` simulates an asynchronous check without contacting a device or changing its status or alerts. Compare sequential and concurrent simulated checks with:
+
+```bash
+python -m examples.async_probe_demo
+```
+
 ## Tests and architecture
 
 ```bash
 python -m pytest -q
 ```
 
-The routes validate requests and translate errors into HTTP responses. The service owns business rules and detects transitions. The repository owns in-memory storage and returns copies. The event function records an alert through the repository. These modules run together as one deployable modular monolith. A future database-backed repository can implement the same methods and be injected into the service without changing its business rules.
+The routes validate requests, and application exception handlers translate domain errors into HTTP responses. The service owns business rules and detects transitions. The repository owns in-memory storage and returns copies. The event function records an alert through the repository. These modules run together as one deployable modular monolith. A future database-backed repository can implement the same methods and be injected into the service without changing its business rules.
