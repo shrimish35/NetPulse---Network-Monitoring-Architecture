@@ -15,9 +15,11 @@ uvicorn app.main:app --reload
 
 Open http://127.0.0.1:8000/docs for the API endpoints or http://127.0.0.1:8000/openapi.json for the generated contract. FastAPI builds the OpenAPI schema from route declarations, response codes, and Pydantic models.
 
-## Swagger walkthrough
+## Day One: Device Monitoring
 
-After a fresh server start, register a device using `POST /devices`:
+The original API registers and lists devices, retrieves a device, updates its status, lists alerts, and provides a health check. It uses an in-memory repository and creates an alert only when a device changes from online to offline.
+
+After a fresh server start, register a device using `POST /devices` in Swagger:
 
 ```json
 {
@@ -31,13 +33,37 @@ After a fresh server start, register a device using `POST /devices`:
 
 Expect 201. In `PATCH /devices/{device_id}/status`, enter `RTR-101` and submit `{"status": "offline"}` twice; each response should be 200. `GET /alerts` then returns exactly one alert. Registering `RTR-101` again returns 409. Invalid fields return 422 and unknown devices return 404.
 
+Offline alert response:
+
+![Swagger response showing one offline alert](docs/screenshots/offline-alert.png)
+
 Memory is local to the application process and resets on restart. Restart for a clean walkthrough or use another ID. Multiple worker processes do not share data.
 
-`GET /devices/summary` reports device counts and sorted unique types. `GET /devices/{device_id}/probe` simulates an asynchronous check without contacting a device or changing its status or alerts. Compare sequential and concurrent simulated checks with:
+## Day Two: Python Backend Fundamentals
+
+Day Two adds a repository protocol, centralized domain error handling, a collection-based summary, and simulated asynchronous device checks without changing the in-memory storage.
+
+Register a second device with ID `SW-102`, type `switch`, and IP address `192.168.10.2`. With both devices online, `GET /devices/summary` reports two devices and the types `router` and `switch`. After changing `RTR-101` to offline, the summary reports one online and one offline device, and `GET /alerts` contains one alert even after repeating the offline update.
+
+`GET /devices/{device_id}/probe` simulates an asynchronous check without contacting a device or changing its status or alerts. Compare sequential and concurrent simulated checks with:
 
 ```bash
 python -m examples.async_probe_demo
 ```
+
+### Output Screenshots
+
+Swagger endpoints:
+
+![Swagger endpoints, including device summary and probe](docs/screenshots/swagger-endpoints.png)
+
+Device summary after the router goes offline:
+
+![Device summary showing one online and one offline device](docs/screenshots/device-summary.png)
+
+Simulated probe response:
+
+![Simulated probe response for RTR-101](docs/screenshots/device-probe.png)
 
 ## Tests and architecture
 
