@@ -65,6 +65,40 @@ Simulated probe response:
 
 ![Simulated probe response for RTR-101](docs/screenshots/device-probe.png)
 
+## Day Three: SQLite Persistence and Python Runtime
+
+The API now uses SQLAlchemy with a local SQLite database at `./netpulse.db`,
+relative to the project root. Device records and alerts survive server restarts.
+Each request gets one session; successful requests commit once, while failures
+roll back. An online-to-offline status change and its alert are part of the same
+transaction. The existing Pydantic models, routes, service rules, and simulated
+probe remain unchanged. The database file is local lab data and is ignored by
+Git.
+
+Run the app with:
+
+```bash
+python -m uvicorn app.main:app --reload
+```
+
+`uvicorn` is the ASGI server and the FastAPI `app` is the ASGI application.
+ASGI supports asynchronous endpoints such as the simulated probe. This small
+lab uses synchronous SQLAlchemy calls from async route handlers, so a database
+call briefly occupies the event loop; production workloads should use sync
+route handlers or an async database driver. Older WSGI applications use a
+synchronous request/response interface and do not provide ASGI's async model.
+
+Run the isolated tests and temporary-database CRUD demonstration with:
+
+```bash
+python -m pytest -q
+python -m examples.sqlite_crud_demo
+```
+
+The demo prints Create, Read, Update, and Delete operations and removes its
+temporary database when it exits. Pytest also uses temporary SQLite files and
+does not modify `netpulse.db`.
+
 ## Tests and architecture
 
 ```bash

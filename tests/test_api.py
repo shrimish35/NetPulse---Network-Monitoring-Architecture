@@ -1,19 +1,29 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
+import app.main as main_module
+from app.db.database import Base, create_session_dependency, get_session
 from app.main import app
-from app.repositories.device_repository import InMemoryDeviceRepository
-from app.routes.devices import get_service
-from app.services.device_service import DeviceService
 
 
 @pytest.fixture
-def client():
-    service = DeviceService(InMemoryDeviceRepository())
-    app.dependency_overrides[get_service] = lambda: service
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+def client(tmp_path, monkeypatch):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'api-test.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(bind=engine)
+    test_session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(main_module, "engine", engine)
+    app.dependency_overrides[get_session] = create_session_dependency(test_session_factory)
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
 
 
 def test_api_walkthrough(client):
