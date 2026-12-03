@@ -1,6 +1,6 @@
 # NetPulse
 
-A small device-monitoring API for an architecture exercise. It does not ping devices or persist data.
+A small device-monitoring API for an architecture exercise. It does not ping real devices; device and alert data persist in local SQLite.
 
 ## Setup and run
 
@@ -37,7 +37,7 @@ Offline alert response:
 
 ![Swagger response showing one offline alert](docs/screenshots/offline-alert.png)
 
-Memory is local to the application process and resets on restart. Restart for a clean walkthrough or use another ID. Multiple worker processes do not share data.
+At the Day One stage, memory was local to the application process and reset on restart. Day Three replaces that storage with SQLite; multiple worker processes can share the database file when they run on the same host.
 
 ## Day Two: Python Backend Fundamentals
 
@@ -99,10 +99,28 @@ The demo prints Create, Read, Update, and Delete operations and removes its
 temporary database when it exits. Pytest also uses temporary SQLite files and
 does not modify `netpulse.db`.
 
+### Output Screenshots
+
+Persisted device list after restarting Uvicorn:
+
+![SQLite device list after restarting the server](docs/screenshots/sqlite-devices.png)
+
+Summary of the two persisted devices:
+
+![SQLite device summary with one online and one offline device](docs/screenshots/sqlite-summary.png)
+
+The single alert created by the online-to-offline transition:
+
+![Persisted offline alert](docs/screenshots/sqlite-alerts.png)
+
+Simulated probe response after the restart:
+
+![Non-mutating simulated probe response](docs/screenshots/sqlite-probe.png)
+
 ## Tests and architecture
 
 ```bash
 python -m pytest -q
 ```
 
-The routes validate requests, and application exception handlers translate domain errors into HTTP responses. The service owns business rules and detects transitions. The repository owns in-memory storage and returns copies. The event function records an alert through the repository. These modules run together as one deployable modular monolith. A future database-backed repository can implement the same methods and be injected into the service without changing its business rules.
+The routes validate requests, and application exception handlers translate domain errors into HTTP responses. The service owns business rules and detects transitions. The SQLAlchemy repository implements the `DeviceRepository` contract, while the request-scoped session commits or rolls back each unit of work. The in-memory repository remains useful for isolated service tests. These modules run together as one deployable modular monolith.
