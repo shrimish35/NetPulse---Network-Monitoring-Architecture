@@ -2,6 +2,39 @@
 
 A small device-monitoring API for an architecture exercise. It does not ping real devices; device and alert data persist in local SQLite.
 
+## Project Structure
+
+```text
+NetPulse/
+|-- app/
+|   |-- db/
+|   |   |-- database.py                    # SQLite engine and request-scoped sessions
+|   |   `-- models.py                      # SQLAlchemy device and alert tables
+|   |-- repositories/
+|   |   |-- contracts.py                   # DeviceRepository interface
+|   |   |-- device_repository.py            # In-memory implementation for unit tests
+|   |   `-- sqlalchemy_device_repository.py # SQLite-backed implementation
+|   |-- routes/
+|   |   `-- devices.py                      # FastAPI endpoints and service wiring
+|   |-- services/
+|   |   |-- device_service.py               # Device rules and offline alerts
+|   |   `-- probe.py                         # Simulated asynchronous device check
+|   |-- events.py                            # Offline alert creation
+|   |-- main.py                              # FastAPI app and startup
+|   `-- models.py                            # Request and response schemas
+|-- docs/screenshots/                        # API output screenshots in this README
+|-- examples/
+|   |-- async_probe_demo.py                  # Sequential vs concurrent probe example
+|   `-- sqlite_crud_demo.py                  # CRUD demo using a temporary database
+|-- tests/
+|   |-- test_api.py                          # API behavior and contract tests
+|   |-- test_device_service.py                # Service business-rule tests
+|   `-- test_sqlalchemy_repository.py         # SQLite persistence and rollback tests
+|-- requirements.txt                         # Python dependencies
+|-- .gitignore                               # Ignores local database and generated files
+`-- README.md                                # Setup, lab steps, and architecture notes
+```
+
 ## Setup and run
 
 Open the `NetPulse` folder in VS Code, select its `.venv` Python interpreter, and run from the project root:
