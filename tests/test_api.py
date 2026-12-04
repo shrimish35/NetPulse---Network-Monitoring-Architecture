@@ -177,6 +177,20 @@ def test_invalid_device_returns_422(client, field, value):
     assert client.post("/devices", json=device).status_code == 422
 
 
+def test_device_registration_requires_name_and_defaults_status(client):
+    device = {
+        "device_id": "RTR-101",
+        "device_type": "router",
+        "ip_address": "192.168.10.1",
+    }
+    assert client.post("/devices", json=device).status_code == 422
+
+    device["name"] = "Branch Router"
+    response = client.post("/devices", json=device)
+    assert response.status_code == 201
+    assert response.json()["status"] == "online"
+
+
 def test_openapi_contract(client):
     schema = client.get("/openapi.json").json()
     assert sum(len(methods) for methods in schema["paths"].values()) == 8

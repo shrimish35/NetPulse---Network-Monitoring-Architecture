@@ -296,6 +296,43 @@ There is currently no `frontend/` directory in this checkout, so no replacement
 frontend has been scaffolded; the backend and seed task can be completed here,
 and the dashboard can be connected when the existing frontend files are added.
 
+## Day Six: React Device Management
+
+### Backend Checkpoint
+
+The existing `POST /devices` contract is verified. Required fields are
+`device_id` (string), `name` (string), `device_type` (`router`, `switch`, or
+`server`), and an IPv4 `ip_address`. `status` is optional and defaults to
+`online`. A successful registration returns 201 and is committed to SQLite;
+duplicate device IDs return 409 with a useful detail message. Registration
+events retain the request ID and do not log the request body.
+
+The live verification registered `RTR-106` (`Chennai-Edge-Router`), read it
+back from SQLite, and confirmed a duplicate request returns 409. This is an
+additional persisted lab device; earlier records and Hands-on 5 seed data were
+preserved.
+
+`GET /devices` supports combined `search`, `status`, and `device_type` filters,
+along with the existing `limit` and `offset` behavior. Examples include
+`/devices?search=Chennai`, `/devices?status=offline`,
+`/devices?device_type=router`, and
+`/devices?status=online&device_type=router`. A search with no matches returns
+an empty JSON list.
+
+The backend tests cover required fields, status defaults, type/IP validation,
+duplicate handling, filters, and pagination. The full suite result for this
+checkpoint is recorded as 31 passed with one existing Starlette/httpx
+deprecation warning.
+
+### React Checkpoint
+
+The React steps are pending because this checkout does not contain a
+`frontend/` directory or tracked Vite files. No React project was recreated,
+and `npm run build` could not be run. There is also no existing Vite proxy or
+backend CORS configuration to verify; provide the existing Hands-on 5 frontend
+files to continue the Add Device form and search/filter UI without replacing
+the project.
+
 ## Tests and architecture
 
 ```bash
