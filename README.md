@@ -287,6 +287,10 @@ Examples for Swagger UI at http://127.0.0.1:8000/docs:
 `/devices?search=Cisco`, `/devices?limit=5&offset=5`, and
 `/devices?limit=101` (422).
 
+Swagger UI with the existing API routes:
+
+![Hands-on 5 NetPulse Swagger endpoints](docs/screenshots/hands-on-5-api.png)
+
 The Hands-on 5 React dashboard prompt requires the existing Vite application.
 There is currently no `frontend/` directory in this checkout, so no replacement
 frontend has been scaffolded; the backend and seed task can be completed here,
