@@ -70,6 +70,58 @@ def test_api_walkthrough(client):
     assert client.patch("/devices/missing/status", json={"status": "offline"}).status_code == 404
 
 
+def test_device_list_query_filters_and_pagination(client):
+    devices = [
+        {
+            "device_id": "C-CISCO",
+            "name": "Cisco Core Router",
+            "device_type": "router",
+            "ip_address": "192.168.10.13",
+            "status": "online",
+        },
+        {
+            "device_id": "A-BRANCH",
+            "name": "Branch Router",
+            "device_type": "router",
+            "ip_address": "192.168.10.11",
+            "status": "offline",
+        },
+        {
+            "device_id": "B-SWITCH",
+            "name": "Floor Switch",
+            "device_type": "switch",
+            "ip_address": "192.168.10.12",
+            "status": "online",
+        },
+    ]
+    for device in devices:
+        assert client.post("/devices", json=device).status_code == 201
+
+    assert [item["device_id"] for item in client.get("/devices").json()] == [
+        "A-BRANCH", "B-SWITCH", "C-CISCO"
+    ]
+    assert [item["device_id"] for item in client.get("/devices?status=offline").json()] == [
+        "A-BRANCH"
+    ]
+    assert [item["device_id"] for item in client.get("/devices?device_type=router").json()] == [
+        "A-BRANCH", "C-CISCO"
+    ]
+    assert [item["device_id"] for item in client.get("/devices?search=cIsCo").json()] == [
+        "C-CISCO"
+    ]
+    assert [item["device_id"] for item in client.get("/devices?limit=1&offset=1").json()] == [
+        "B-SWITCH"
+    ]
+    assert [item["device_id"] for item in client.get("/devices?offset=1").json()] == [
+        "B-SWITCH", "C-CISCO"
+    ]
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1"])
+def test_device_list_rejects_invalid_pagination(client, query):
+    assert client.get(f"/devices?{query}").status_code == 422
+
+
 def test_summary_and_probe(client):
     router = {
         "device_id": "RTR-101",
@@ -212,7 +264,7 @@ def test_domain_error_and_request_completion_are_logged_once(client, caplog):
 
 
 def test_unexpected_error_is_logged_safely_and_response_is_traced(client, caplog, monkeypatch):
-    def fail_list(self):
+    def fail_list(self, **kwargs):
         raise RuntimeError("private exception detail")
 
     monkeypatch.setattr("app.services.device_service.DeviceService.list", fail_list)

@@ -252,6 +252,46 @@ Simulated probe response after the restart:
 
 ![Non-mutating simulated probe response](docs/screenshots/sqlite-probe.png)
 
+## Day Five: Advanced FastAPI and Demo Data
+
+`GET /devices` keeps its JSON list response and supports optional `status`,
+`device_type`, case-insensitive `search`, `limit`, and `offset` query
+parameters. Search matches device IDs, names, and IP addresses. Results are
+sorted by `device_id` before pagination. With neither pagination parameter,
+all matches are returned; with `offset` but no `limit`, the configured page
+size is 20. Limits must be from 1 through 100 and offsets must be non-negative;
+invalid values return 422.
+
+Seed the 15 Hands-on 5 demo records from the project root:
+
+```bash
+python scripts/seed_devices.py
+python scripts/seed_devices.py
+```
+
+The first run inserts missing records and reports inserted/skipped counts; the
+second run skips the already-present demo rows. IDs are deterministic
+`DEMO-...` values derived from the exact device names because `DeviceCreate`
+requires a `device_id`. Existing devices are never overwritten: a matching
+name or IP address is skipped. The script uses the existing SQLite database
+and commits or rolls back its work as one unit.
+
+Verify the filters, invalid pagination, and full test suite with:
+
+```bash
+python -m pytest -q
+```
+
+Examples for Swagger UI at http://127.0.0.1:8000/docs:
+`/devices?status=offline`, `/devices?device_type=router`,
+`/devices?search=Cisco`, `/devices?limit=5&offset=5`, and
+`/devices?limit=101` (422).
+
+The Hands-on 5 React dashboard prompt requires the existing Vite application.
+There is currently no `frontend/` directory in this checkout, so no replacement
+frontend has been scaffolded; the backend and seed task can be completed here,
+and the dashboard can be connected when the existing frontend files are added.
+
 ## Tests and architecture
 
 ```bash

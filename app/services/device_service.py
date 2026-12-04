@@ -4,8 +4,11 @@ import structlog
 
 from app.events import create_offline_alert
 from app.logging_config import safe_device_id
-from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus, DeviceSummary
+from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus, DeviceSummary, DeviceType
 from app.repositories.contracts import DeviceRepository
+
+
+DEFAULT_PAGE_SIZE = 20
 
 
 class DeviceAlreadyExistsError(Exception):
@@ -32,8 +35,32 @@ class DeviceService:
         self.logger.info("device_registered", device_id=safe_device_id(device.device_id))
         return registered
 
-    def list(self) -> list[DeviceResponse]:
-        return self.repository.list_devices()
+    def list(
+        self,
+        status: DeviceStatus | None = None,
+        device_type: DeviceType | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[DeviceResponse]:
+        devices = sorted(self.repository.list_devices(), key=lambda device: device.device_id)
+        if status is not None:
+            devices = [device for device in devices if device.status == status]
+        if device_type is not None:
+            devices = [device for device in devices if device.device_type == device_type]
+        if search and (query := search.strip().casefold()):
+            devices = [
+                device
+                for device in devices
+                if query in device.device_id.casefold()
+                or query in device.name.casefold()
+                or query in str(device.ip_address).casefold()
+            ]
+        if limit is not None or offset is not None:
+            start = offset or 0
+            page_size = limit if limit is not None else DEFAULT_PAGE_SIZE
+            devices = devices[start : start + page_size]
+        return devices
 
     def get_device_summary(self) -> DeviceSummary:
         devices = self.repository.list_devices()
