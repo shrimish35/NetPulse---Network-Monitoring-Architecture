@@ -9,29 +9,42 @@ NetPulse/
 |-- app/
 |   |-- db/
 |   |   |-- database.py                    # SQLite engine and request-scoped sessions
-|   |   `-- models.py                      # SQLAlchemy device and alert tables
+|   |   `-- models.py                      # SQLAlchemy device, alert, and user tables
 |   |-- repositories/
 |   |   |-- contracts.py                   # DeviceRepository interface
 |   |   |-- device_repository.py            # In-memory implementation for unit tests
-|   |   `-- sqlalchemy_device_repository.py # SQLite-backed implementation
+|   |   |-- sqlalchemy_device_repository.py # SQLite-backed device implementation
+|   |   `-- sqlalchemy_analytics_repository.py # SQL analytics queries
 |   |-- routes/
-|   |   `-- devices.py                      # FastAPI endpoints and service wiring
+|   |   |-- auth.py                         # Login and current-user routes
+|   |   |-- analytics.py                    # Read-only analytics route
+|   |   `-- devices.py                      # Device, alert, and health routes
 |   |-- services/
 |   |   |-- device_service.py               # Device rules and offline alerts
 |   |   `-- probe.py                         # Simulated asynchronous device check
+|   |-- auth.py                              # Bearer-token and Admin dependencies
+|   |-- config.py                            # Environment-backed security settings
 |   |-- events.py                            # Offline alert creation
-|   |-- main.py                              # FastAPI app and startup
-|   `-- models.py                            # Request and response schemas
+|   |-- main.py                              # FastAPI app, middleware, startup
+|   |-- models.py                            # Device request/response schemas
+|   |-- schemas.py                           # Safe login, user, and token schemas
+|   `-- security.py                          # Argon2 and JWT helpers
+|-- scripts/
+|   |-- seed_devices.py                      # Idempotent device demo data
+|   |-- seed_demo_alerts.py                  # Backed-up, idempotent alert demo data
+|   `-- seed_users.py                        # Idempotent Admin/Viewer accounts
 |-- docs/screenshots/                        # API output screenshots in this README
 |-- examples/
 |   |-- async_probe_demo.py                  # Sequential vs concurrent probe example
 |   `-- sqlite_crud_demo.py                  # CRUD demo using a temporary database
-|-- tests/
-|   |-- test_api.py                          # API behavior and contract tests
-|   |-- test_device_service.py                # Service business-rule tests
-|   `-- test_sqlalchemy_repository.py         # SQLite persistence and rollback tests
+|-- frontend/src/
+|   |-- AuthContext.tsx, LoginPage.tsx        # In-memory authentication and login UI
+|   |-- Dashboard.tsx                         # Inventory and analytics dashboard
+|   `-- api.ts                                # Typed API client and bearer handling
+|-- tests/                                    # API, security, seed, service, and DB tests
 |-- requirements.txt                         # Python dependencies
 |-- .gitignore                               # Ignores local database and generated files
+|-- SECURITY_ASSESSMENT.md                   # Baseline and verified security controls
 `-- README.md                                # Setup, lab steps, and architecture notes
 ```
 
@@ -43,10 +56,26 @@ Open the `NetPulse` folder in VS Code, select its `.venv` Python interpreter, an
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --port 8001
 ```
 
-Open http://127.0.0.1:8000/docs for the API endpoints or http://127.0.0.1:8000/openapi.json for the generated contract. FastAPI builds the OpenAPI schema from route declarations, response codes, and Pydantic models.
+Open http://127.0.0.1:8001/docs for the API endpoints or http://127.0.0.1:8001/openapi.json for the generated contract. FastAPI builds the OpenAPI schema from route declarations, response codes, and Pydantic models. The Vite proxy targets port 8001 by default; `VITE_API_PROXY_TARGET` can override it.
+
+## Lab Roadmap
+
+The numbered sections below follow the NetPulse capstone sequence. Each FastAPI/React lab extends the same application and SQLite data. Hands-on 8 is intentionally a separate Django implementation, not a dependency or migration of this repository.
+
+1. **Day One - Device monitoring:** Learn REST CRUD, request validation, and status codes. Register and list in-memory devices, update status, and create one alert on an online-to-offline transition. Verify in Swagger: create returns 201, duplicate 409, invalid input 422, unknown ID 404, and repeating an offline update creates no second alert. Starts the project.
+2. **Day Two - Backend fundamentals:** Learn repository interfaces, service rules, domain errors, collection summaries, and async functions. Add summary and simulated probe behavior; compare sequential/concurrent checks with `python -m examples.async_probe_demo`. The probe is read-only. Builds on Day One's in-memory API.
+3. **Day Three - SQLite persistence:** Learn SQLAlchemy sessions, unit-of-work commit/rollback, SQLite persistence, and ASGI/WSGI distinctions. Start the API, run `python -m pytest -q` and `python -m examples.sqlite_crud_demo`, then restart and verify records persist. The demo uses a temporary DB. Replaces process-local device/alert storage while preserving the previous API contract.
+4. **Day Four - Structured logging and request tracing:** Learn JSON structured events, middleware, request correlation, safe exception reporting, and sensitive-field redaction. Send a device update with `X-Request-ID`, confirm the same ID in response and workflow logs, and run tests. Adds tracing without changing domain behavior.
+5. **Day Five - Advanced FastAPI and demo data:** Learn query parameters, case-insensitive search, type/status filters, validation, sorting, and pagination. Run `python scripts/seed_devices.py` twice; verify 15 demo rows are created once and existing rows remain unchanged. Exercise filters in Swagger and run tests. Builds inventory queries and seed data on the persisted API.
+6. **Day Six - React device management:** Learn API-backed React forms, state refresh, and development proxies. Run FastAPI on port 8001 and Vite from `frontend/`; add a device, test duplicate handling, combine search/type/status filters, and verify an empty result and clear action. Data remains in SQLite. Builds the first interactive management UI on Days 1-5.
+7. **Day Seven - SQLite analytics:** Learn aggregate queries, conditional counts, joins, grouping, HAVING, and window functions. Run `python scripts/seed_demo_alerts.py` twice; inspect `GET /analytics/devices` and the dashboard's device/alert analytics; run tests and check SQLite integrity. The seeder backs up the DB and preserves existing alerts/devices. Adds read-only analytics to the existing dashboard.
+8. **Hands-on 8 - Django fundamentals and Admin (separate workspace):** Learn Django project/app structure, ORM models, migrations, Admin CRUD, MTV routing/templates, and idempotent management commands. This lab is implemented in the sibling `Hands-on-8/` workspace, with its own `netpulse_django` project, `devices` app, and SQLite DB; it is not part of this Git repository and does not import this app or database. In that workspace, run migrations/checks/tests, create a superuser interactively, inspect `/admin/`, verify the empty dashboard, run `seed_devices` twice, and confirm the fresh-db 15/11/4/5 totals. Continues the NetPulse scenario independently rather than modifying Day Seven's FastAPI app.
+9. **Hands-on 9 - Authentication and secure coding:** Learn Argon2 password hashing, signed expiring JWTs, active-user checks, role-based authorization, CORS, security headers, and in-memory browser token handling. Follow the four prompt stages documented below, seed demo accounts locally, then verify Admin/Viewer behavior and run backend/frontend checks. Adds security to the FastAPI/React application from Days 1-7; it does not depend on the independent Django workspace.
+
+**Stack and tools:** Python, FastAPI, Pydantic, SQLAlchemy, SQLite, structlog, PyJWT, pwdlib with Argon2, python-dotenv, React, TypeScript, Vite, and lucide-react. The workflow uses VS Code, Swagger/OpenAPI, pytest, npm scripts, curl, and browser verification. Hands-on 8 separately uses Django templates, ORM, migrations, and Admin.
 
 ## Day One: Device Monitoring
 
@@ -188,7 +217,7 @@ Install the requirements and start the API from the project root:
 
 ```bash
 python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --port 8001
 ```
 
 Use a fresh device ID because the SQLite data persists. The following example
@@ -196,18 +225,18 @@ registers a router, changes it offline with a supplied request ID, and checks
 the response header and alert:
 
 ```bash
-curl -i -X POST "http://127.0.0.1:8000/devices" \
+curl -i -X POST "http://127.0.0.1:8001/devices" \
   -H "Content-Type: application/json" \
   -d '{"device_id":"RTR-401","name":"Branch Router","device_type":"router","ip_address":"192.168.10.41","status":"online"}'
 
-curl -i -X PATCH "http://127.0.0.1:8000/devices/RTR-401/status" \
+curl -i -X PATCH "http://127.0.0.1:8001/devices/RTR-401/status" \
   -H "Content-Type: application/json" \
   -H "X-Request-ID: lab-trace-401" \
   -d '{"status":"offline"}'
 
-curl "http://127.0.0.1:8000/alerts"
-curl "http://127.0.0.1:8000/devices/summary"
-curl "http://127.0.0.1:8000/devices/RTR-401/probe"
+curl "http://127.0.0.1:8001/alerts"
+curl "http://127.0.0.1:8001/devices/summary"
+curl "http://127.0.0.1:8001/devices/RTR-401/probe"
 ```
 
 The PATCH response must include `X-Request-ID: lab-trace-401`. In the Uvicorn
@@ -282,7 +311,7 @@ Verify the filters, invalid pagination, and full test suite with:
 python -m pytest -q
 ```
 
-Examples for Swagger UI at http://127.0.0.1:8000/docs:
+Examples for Swagger UI at http://127.0.0.1:8001/docs:
 `/devices?status=offline`, `/devices?device_type=router`,
 `/devices?search=Cisco`, `/devices?limit=5&offset=5`, and
 `/devices?limit=101` (422).
@@ -369,7 +398,7 @@ the read-only Hands-on 7 device and alert analytics.
 Start the backend and frontend in separate terminals from the project root:
 
 ```bash
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --port 8001
 cd frontend
 npm install
 npm run dev
@@ -377,7 +406,7 @@ npm run dev
 
 Open the Vite URL printed in the frontend terminal (normally
 http://127.0.0.1:5173/). Vite proxies `/devices` and `/analytics` to FastAPI on
-port 8000, so no backend CORS change is needed.
+port 8001, so no backend CORS change is needed.
 
 Browser verification added `RTR-701` successfully, refreshed to 20 devices
 (14 online, 6 offline), confirmed a duplicate ID displays the existing 409
@@ -467,6 +496,170 @@ justified. After seeding, `PRAGMA integrity_check` returned `ok` and the full
 test suite passed (36 passed, one existing Starlette/httpx deprecation warning).
 The React analytics panels are included in the dashboard and use the same live
 `GET /analytics/devices` response; desktop and mobile captures appear above.
+
+## Day Eight: Hands-on 8 - Django Fundamentals and Admin (Independent Workspace)
+
+Hands-on 8 rebuilds the NetPulse scenario as a separate Django application.
+It is located in the sibling `Hands-on-8/` workspace, not in this Git
+repository. It has its own `manage.py`, `netpulse_django/` project, `devices/`
+app, migrations, templates, and `db.sqlite3`; it does not import this
+FastAPI/React application or its SQLite database. The lab is an independent
+exercise between Hands-on 7 and Hands-on 9, not a dependency for either one.
+
+### Learning and implementation steps
+
+1. **Create the Django environment:** Check Python, create and activate `.venv`,
+  install Django from `requirements.txt`, and keep `.venv`, `db.sqlite3`,
+  bytecode, and `.env` out of Git.
+2. **Create project and app:** Keep `manage.py` at the workspace root; use
+  `netpulse_django/` for project settings/URLs and `devices/` for the device
+  feature. Register the app in `INSTALLED_APPS` and use the independent
+  default SQLite database.
+3. **Model, migrations, and Admin:** Define the unique device ID, name, type,
+  IP, status, location, and creation timestamp. Apply the migration and run
+  `python manage.py check`, `python manage.py makemigrations --check
+  --dry-run`, and `python manage.py showmigrations devices`. Register Django
+  Admin list columns, search fields, filters, and ID ordering. Create a
+  superuser interactively; never hardcode credentials.
+4. **Server-rendered dashboard:** Connect `/`, `/devices/`, and `/admin/`
+  through Django URLs and views. Use ORM-backed totals and inventory queries,
+  template inheritance (`base.html`, `dashboard.html`,
+  `device_list.html`), and plain CSS. Test empty state, combined search/type/
+  status filtering, and the URL-reversed Admin Add Device link before seeding.
+5. **Repeatable seed and final checks:** Use the management command
+  `python manage.py seed_devices` twice. It uses `get_or_create` and preserves
+  existing learner rows. Try ORM `all()`, `count()`, `filter()`, and
+  `device_name__icontains`, then run `python manage.py check` and
+  `python manage.py test`.
+
+Important Django files are `devices/models.py`, `admin.py`, `views.py`,
+`urls.py`, `tests.py`, `management/commands/seed_devices.py`,
+`templates/devices/`, and `static/devices/site.css`. The concepts and tools are
+Django MTV, ORM, migrations, Admin, SQLite, templates, Python virtual
+environments, and Django's test client.
+
+A fresh database seed produces **15 devices: 5 routers, 5 switches, 5 servers,
+11 online, 4 offline, and 5 locations**. On the existing local H8 database,
+the expected IDs already existed, so both seed runs reported
+`created=0, existing=15, current_total=15`; device data was preserved. The H8
+suite passed **12 tests**, with no migration drift or system-check issues.
+Interactive superuser login and an authenticated Admin screenshot were not
+verified. This separate lab follows the same network-monitoring story but does
+not extend the FastAPI implementation.
+
+## Day Nine: Hands-on 9 - Authentication and Secure Coding
+
+Hands-on 9 adds JWT authentication and Admin/Viewer authorization to this same FastAPI + React project. It does not import the separate Hands-on 8 Django workspace. The SQLite schema change is additive: startup `Base.metadata.create_all()` adds `users` without replacing `devices` or `alerts`.
+
+Before the schema change, an online SQLite backup was created at `netpulse.db-h9-20261204T054044Z.bak`. The verified live database remains at **20 devices, 6 alerts**. The additive `users` table now contains the two active demo accounts; their random passwords and signing key are stored only in the Git-ignored, owner-only `.env` file.
+
+### Four-prompt implementation sequence
+
+1. **Security assessment and user schema:** Run `python -m pytest -q` and
+  `npm --prefix frontend run build` for the baseline. Record confirmed
+  controls and gaps in `SECURITY_ASSESSMENT.md`. Add `UserRow` and safe
+  `LoginRequest`, `UserResponse`, and `TokenResponse` schemas; check unique
+  usernames, constrained roles, active state, UTC timestamps, and that
+  profile responses never contain password hashes. Let the existing
+  `Base.metadata.create_all()` add the table without replacing device/alert
+  data.
+2. **JWT and secure backend:** Install PyJWT, `pwdlib[argon2]`, and
+  python-dotenv. Configure a strong environment signing key, HS256 and
+  30-minute expiry, explicit CORS origins, and `.env.example` placeholders.
+  Add safe Argon2 hashing/verification, token validation, login/profile
+  routes, database-backed active-user/role checks, protected data reads, and
+  Admin-only device create/status writes. Add generic 401, Viewer 403,
+  validation protections, security headers, and isolated security tests.
+3. **React login and protected dashboard:** Add the accessible login page,
+  in-memory auth context, typed API client, role display, and logout. Attach
+  bearer tokens only to the backend; request protected data only after login.
+  Hide write controls for Viewers, return to login on 401, preserve session
+  state on 403, clear data on logout, and require login after refresh. Verify
+  the Vite proxy and run frontend build plus backend tests.
+4. **Demo users and final verification:** Put two different passwords of at
+  least 12 characters in ignored local `.env`, seed Admin and Viewer with
+  `python -m scripts.seed_users` twice, and confirm the second run skips both.
+  Verify successful logins/profiles, Admin writes, Viewer reads/403 writes,
+  401 without a valid token, headers, CORS, safe logs, and unchanged devices
+  and alerts. Do not expose passwords, hashes, or tokens in commits or
+  screenshots.
+
+### Local configuration
+
+The local `.env` contains a generated strong `JWT_SECRET_KEY` and two different random demo passwords of at least 12 characters. The file is ignored by Git and has mode `600`. Keep its values private; do not paste them into chat, screenshots, logs, or Git. A local random signing key is generated in memory if `JWT_SECRET_KEY` is absent, but it changes on restart, invalidating outstanding tokens. Configure the environment key for stable local sessions and multi-worker deployments.
+
+Generate a signing key locally with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+`DEMO_ADMIN_PASSWORD` and `DEMO_VIEWER_PASSWORD` must differ. The app does not create credentials automatically. After setting the local values, run the idempotent seed twice:
+
+```bash
+python -m scripts.seed_users
+python -m scripts.seed_users
+```
+
+The first run created `netpulse-admin` and `netpulse-viewer`; the second skipped both. Output was `created=2, existing=0, current_total=2`, followed by `created=0, existing=2, current_total=2`. Existing accounts are not overwritten. The command reports only counts and never prints passwords or hashes. Automated seeder tests use temporary databases.
+
+### Passwords and tokens
+
+Passwords are one-way hashed with Argon2 through `pwdlib`; the application stores only the resulting hash and verifies submitted passwords against it. JWTs are not password hashes: they are signed, time-limited bearer credentials. NetPulse signs them with fixed **HS256**, includes required `sub`, `iat`, and `exp` claims, and expires them after **30 minutes**. The token contains a user ID, not a password or hash; signing provides integrity, not encryption. Active state and role are looked up from SQLite for each request, so deactivated/deleted users are rejected and role changes take effect at the API boundary.
+
+The React app keeps the access token in memory only. It attaches the bearer header only to the configured backend origin. A page refresh requires a new login; logout clears the token and unmounts the dashboard. A 401 returns to login, while 403 remains an authorization error without logging the user out.
+
+### Route permissions
+
+| Route / operation | Access |
+| --- | --- |
+| `GET /health`, `POST /auth/login`, `/docs`, `/openapi.json` | Public |
+| `GET /auth/me` | Authenticated Admin or Viewer |
+| Device, alert, and analytics reads | Authenticated Admin or Viewer |
+| `POST /devices`, `PATCH /devices/{device_id}/status` | Admin only |
+
+Missing, invalid, expired, inactive-user, or deleted-user credentials return generic **401** with `WWW-Authenticate: Bearer`. A valid Viewer attempting a write receives **403**. Login and protected profile/device data use the existing Vite proxy; it targets API port 8001 by default and supports `VITE_API_PROXY_TARGET` override. Direct browser API origins are restricted to `http://localhost:5173` and `http://127.0.0.1:5173` by default.
+
+### Run and verify
+
+From the project root, activate the existing virtual environment, then start the backend and frontend in separate terminals:
+
+```bash
+source .venv/bin/activate
+python -m uvicorn app.main:app --reload --port 8001
+```
+
+```bash
+cd frontend
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+Open http://127.0.0.1:5173/. The login form does not load dashboard data before authentication. Once demo passwords are configured and seeded, verify both roles, Add Device/status controls, logout, and refresh. Admin writes are protected by FastAPI regardless of whether a client hides its controls.
+
+Verification run for this checkpoint:
+
+- Baseline: **36 backend tests passed**; frontend production build succeeded.
+- Final backend: **56 tests passed**, with one existing Starlette/httpx deprecation warning.
+- `npm --prefix frontend run build`: succeeded.
+- Backend tests cover Argon2 hashing, malformed stored hashes, required/expired/tampered JWTs, generic 401s, safe profile schemas, inactive/deleted users, live role enforcement, Viewer 403 writes, Admin writes, input bounds, safe validation errors, CORS, security headers, and idempotent/preserving user seeding.
+- Live checks: both demo logins and safe profile reads returned 200; Viewer device reads returned 200 and Viewer writes returned 403. Admin create/status writes return 201/200 in isolated tests. Unauthenticated `GET /devices` returns 401 with `WWW-Authenticate: Bearer`; health returns 200 with the security headers. SQLite integrity is `ok`; devices/alerts remain 20/6 and there are 2 active users.
+- Browser-level Admin/Viewer dashboard controls, logout, and refresh were not exercised with the local credentials; the automated API role matrix covers the authorization boundary.
+
+Final Hands-on 9 UI evidence currently available is the sign-in screen with
+empty fields; no password or token appears in either capture. Authenticated
+Admin/Viewer dashboard screenshots were not captured.
+
+![Hands-on 9 sign-in screen, 390 by 844 capture](docs/screenshots/hands-on-9-login.png)
+
+![Hands-on 9 narrow sign-in capture, 320 by 819](docs/screenshots/hands-on-9-login-mobile.png)
+
+Capture Admin dashboard, Viewer read-only dashboard, and authorized 403 evidence after local seeding. Never capture passwords, bearer tokens, or hashes.
+
+### Verified protections and remaining limits
+
+Pydantic bounds device IDs, names, and search inputs; query values use SQLAlchemy's bound expression API. React renders API text through JSX rather than raw HTML. Validation responses omit submitted input values. The app adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`; CORS uses explicit frontend origins and only required methods/headers.
+
+This is a local HTTP learning app, not production identity infrastructure. It has no MFA, refresh tokens, token revocation, password reset, account lockout, or production login rate limiting. Use HTTPS, durable secret management, and appropriate operational controls before deployment.
 
 ## Tests and architecture
 
