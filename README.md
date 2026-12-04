@@ -291,10 +291,11 @@ Swagger UI with the existing API routes:
 
 ![Hands-on 5 NetPulse Swagger endpoints](docs/screenshots/hands-on-5-api.png)
 
-The Hands-on 5 React dashboard prompt requires the existing Vite application.
-There is currently no `frontend/` directory in this checkout, so no replacement
-frontend has been scaffolded; the backend and seed task can be completed here,
-and the dashboard can be connected when the existing frontend files are added.
+The React/Vite dashboard is available in `frontend/`. It reads the live device
+inventory through the development proxy; the summary is calculated from the
+full inventory returned by FastAPI rather than hardcoded demo values. The H5
+dashboard screenshot and the later Add Device/search/filter/analytics work are
+documented in the following phase checkpoints.
 
 ## Day Six: React Device Management
 
@@ -356,12 +357,37 @@ checkpoint is 31 passed with one existing Starlette/httpx deprecation warning.
 
 ### React Checkpoint
 
-The React steps are pending because this checkout does not contain a
-`frontend/` directory or tracked Vite files. No React project was recreated,
-and `npm run build` could not be run. There is also no existing Vite proxy or
-backend CORS configuration to verify; provide the existing Hands-on 5 frontend
-files to continue the Add Device form and search/filter UI without replacing
-the project.
+The React dashboard fetches the complete inventory from `GET /devices` through
+the Vite proxy, calculates total/online/offline cards from that full result,
+and displays a responsive device table. The Add Device form submits the
+existing `device_id`, `name`, `device_type`, `ip_address`, and `status` schema;
+successful registration refreshes the inventory and summary. Search, status,
+and device-type controls send query parameters to the backend and can be
+combined. Clear Filters restores the full inventory. The dashboard also shows
+the read-only Hands-on 7 device and alert analytics.
+
+Start the backend and frontend in separate terminals from the project root:
+
+```bash
+python -m uvicorn app.main:app --reload
+cd frontend
+npm install
+npm run dev
+```
+
+Open the Vite URL printed in the frontend terminal (normally
+http://127.0.0.1:5173/). Vite proxies `/devices` and `/analytics` to FastAPI on
+port 8000, so no backend CORS change is needed.
+
+Browser verification added `RTR-701` successfully, refreshed to 20 devices
+(14 online, 6 offline), confirmed a duplicate ID displays the existing 409
+message, combined search/status/type filters, checked the no-results state,
+and cleared filters. `npm run build` succeeds and `npm run lint` passes without
+warnings.
+
+![NetPulse React dashboard on desktop](docs/screenshots/hands-on-7-dashboard-desktop.png)
+
+![NetPulse React dashboard on mobile](docs/screenshots/hands-on-7-dashboard-mobile.png)
 
 ## Day Seven: Advanced SQLite Analytics
 
@@ -405,8 +431,11 @@ never creates or changes device rows.
 
 ### Verified Analytics Output
 
-The live database returned 19 devices (13 online, 6 offline), six total alerts,
-and one repeated-alert device with two alerts. Per-type counts were:
+Before the UI registration check, the live database returned 19 devices
+(13 online, 6 offline), six total alerts, and one repeated-alert device with
+two alerts. The dashboard registration walkthrough added `RTR-701`; the current
+inventory is 20 devices (14 online, 6 offline). Per-type counts before that UI
+registration were:
 
 | Type | Total | Online | Offline |
 | --- | ---: | ---: | ---: |
@@ -436,8 +465,8 @@ alert window query scans the small alerts table and uses temporary B-trees for
 window/order operations. With only six alert rows, a permanent index was not
 justified. After seeding, `PRAGMA integrity_check` returned `ok` and the full
 test suite passed (36 passed, one existing Starlette/httpx deprecation warning).
-Frontend analytics remains pending until the existing React files are
-available.
+The React analytics panels are included in the dashboard and use the same live
+`GET /analytics/devices` response; desktop and mobile captures appear above.
 
 ## Tests and architecture
 
