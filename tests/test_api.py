@@ -1,3 +1,6 @@
+import json
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -5,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 import app.main as main_module
 from app.db.database import Base, create_session_dependency, get_session
+from app.logging_config import format_safe_exception, redact_sensitive_fields
 from app.main import app
 
 
@@ -19,11 +23,27 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main_module, "engine", engine)
     app.dependency_overrides[get_session] = create_session_dependency(test_session_factory)
     try:
-        with TestClient(app) as test_client:
+        with TestClient(app, raise_server_exceptions=False) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def structured_log_records(caplog):
+    from structlog.processors import JSONRenderer
+
+    renderer = JSONRenderer()
+    rendered_records = []
+    for record in caplog.records:
+        if not record.name.startswith("app") or not isinstance(record.msg, dict):
+            continue
+        event = dict(record.msg)
+        if event.get("exc_info") is True and record.exc_info:
+            event["exc_info"] = record.exc_info
+        event = format_safe_exception(None, record.levelname.lower(), event)
+        rendered_records.append(json.loads(renderer(None, record.levelname.lower(), event)))
+    return rendered_records
 
 
 def test_api_walkthrough(client):
@@ -113,3 +133,117 @@ def test_openapi_contract(client):
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}"]["get"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}/status"]["patch"]["responses"]
+
+
+def test_request_id_is_generated_validated_and_returned(client):
+    generated = client.get("/health")
+    assert re.fullmatch(r"[0-9a-f]{32}", generated.headers["X-Request-ID"])
+
+    supplied = client.get("/health", headers={"X-Request-ID": "lab-trace_101"})
+    assert supplied.headers["X-Request-ID"] == "lab-trace_101"
+
+    invalid = client.get("/health", headers={"X-Request-ID": "bad request id"})
+    assert re.fullmatch(r"[0-9a-f]{32}", invalid.headers["X-Request-ID"])
+    assert invalid.headers["X-Request-ID"] != "bad request id"
+
+
+def test_workflow_logs_share_request_id_and_create_one_alert(client, caplog):
+    device = {
+        "device_id": "RTR-TRACE-201",
+        "name": "Branch Router",
+        "device_type": "router",
+        "ip_address": "192.168.10.21",
+        "status": "online",
+    }
+    assert client.post("/devices", json=device).status_code == 201
+    caplog.clear()
+
+    response = client.patch(
+        "/devices/RTR-TRACE-201/status",
+        json={"status": "offline"},
+        headers={"X-Request-ID": "lab-trace-201"},
+    )
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "lab-trace-201"
+    trace_records = [
+        record for record in structured_log_records(caplog)
+        if record.get("request_id") == "lab-trace-201"
+    ]
+    events = [record["event"] for record in trace_records]
+    assert "device_status_changed" in events
+    assert "offline_alert_created" in events
+    assert events.count("request_completed") == 1
+    for record in trace_records:
+        assert record["level"] in {"info", "warning", "error"}
+        assert "timestamp" in record
+
+    caplog.clear()
+    repeated = client.patch(
+        "/devices/RTR-TRACE-201/status",
+        json={"status": "offline"},
+        headers={"X-Request-ID": "lab-trace-repeat"},
+    )
+    assert repeated.status_code == 200
+    assert repeated.headers["X-Request-ID"] == "lab-trace-repeat"
+    repeat_records = structured_log_records(caplog)
+    repeat_events = [record["event"] for record in repeat_records if record.get("request_id") == "lab-trace-repeat"]
+    assert "offline_alert_created" not in repeat_events
+    assert "device_status_changed" not in repeat_events
+    assert len(client.get("/alerts").json()) == 1
+
+
+def test_domain_error_and_request_completion_are_logged_once(client, caplog):
+    response = client.get(
+        "/devices/unknown-404",
+        headers={"X-Request-ID": "lab-trace-301"},
+    )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Device unknown-404 not found"}
+    records = structured_log_records(caplog)
+    trace_records = [record for record in records if record.get("request_id") == "lab-trace-301"]
+    warnings = [record for record in trace_records if record["level"] == "warning"]
+    completions = [record for record in trace_records if record["event"] == "request_completed"]
+    assert len(warnings) == 1
+    assert warnings[0]["event"] == "device_not_found"
+    assert warnings[0]["error_type"] == "DeviceNotFoundError"
+    assert warnings[0]["device_id"] == "unknown-404"
+    assert len(completions) == 1
+    assert completions[0]["status_code"] == 404
+
+
+def test_unexpected_error_is_logged_safely_and_response_is_traced(client, caplog, monkeypatch):
+    def fail_list(self):
+        raise RuntimeError("private exception detail")
+
+    monkeypatch.setattr("app.services.device_service.DeviceService.list", fail_list)
+    response = client.get("/devices", headers={"X-Request-ID": "lab-trace-error"})
+    assert response.status_code == 500
+    assert response.headers["X-Request-ID"] == "lab-trace-error"
+    records = structured_log_records(caplog)
+    trace_records = [record for record in records if record.get("request_id") == "lab-trace-error"]
+    failures = [record for record in trace_records if record["event"] == "request_failed"]
+    completions = [record for record in trace_records if record["event"] == "request_completed"]
+    assert len(failures) == 1
+    assert failures[0]["error_type"] == "RuntimeError"
+    assert "exception" in failures[0]
+    assert "private exception detail" not in failures[0]["exception"]
+    assert len(completions) == 1
+    assert completions[0]["status_code"] == 500
+
+
+def test_sensitive_fields_are_redacted_in_json_logs():
+    from structlog.processors import JSONRenderer
+
+    event = {
+        "event": "redaction_probe",
+        "token": "DEMO-DO-NOT-USE",
+        "API_KEY": "DEMO-API-KEY",
+        "device_id": "RTR-TEST",
+    }
+    rendered = JSONRenderer()(None, "info", redact_sensitive_fields(None, "info", event))
+    record = json.loads(rendered)
+    assert record["token"] == "***"
+    assert record["API_KEY"] == "***"
+    assert record["device_id"] == "RTR-TEST"
+    assert "DEMO-DO-NOT-USE" not in rendered
+    assert "DEMO-API-KEY" not in rendered

@@ -132,6 +132,44 @@ The demo prints Create, Read, Update, and Delete operations and removes its
 temporary database when it exits. Pytest also uses temporary SQLite files and
 does not modify `netpulse.db`.
 
+## Day Four: Structured Logging and Request Tracing
+
+Application events are emitted as one JSON object per line. Each HTTP request
+uses a validated `X-Request-ID` value or receives a generated UUID, and the same
+ID is returned in the response header and included in request-scoped events.
+The request ID identifies a request; `device_id` identifies the device involved
+in a business event.
+
+Example event fields:
+
+```json
+{
+  "event": "device_status_changed",
+  "level": "info",
+  "timestamp": "2026-12-04T12:00:00Z",
+  "device_id": "RTR-401",
+  "from_status": "online",
+  "to_status": "offline",
+  "request_id": "lab-trace-401"
+}
+```
+
+`INFO` records successful registration and status transitions; `WARNING`
+records handled 404 and 409 domain errors; `ERROR` records unexpected failures
+with a stack trace and exception type. Request completion records include the
+method, path, status code, and duration in milliseconds. Uvicorn startup and
+access logs remain in their normal format.
+
+Do not log request bodies, credentials, personal data, or raw exception
+messages. The configured redactor masks top-level fields named `password`,
+`token`, `api_key`, `authorization`, and `secret` (case-insensitive); it is a
+last-resort safety net, not permission to log sensitive data or nested objects.
+Use a safe, short `X-Request-ID` when supplying one manually.
+
+The application still uses synchronous SQLAlchemy calls from async route
+handlers. A database call can briefly occupy the event loop; production
+workloads should use synchronous route handlers or an async database driver.
+
 ### Output Screenshots
 
 Persisted device list after restarting Uvicorn:

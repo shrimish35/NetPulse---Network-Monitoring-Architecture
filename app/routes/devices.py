@@ -1,12 +1,15 @@
 from fastapi import APIRouter, Depends, status
+import structlog
 
 from app.db.database import get_session
+from app.logging_config import safe_device_id
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceSummary, ProbeResponse, StatusUpdate
 from app.repositories.sqlalchemy_device_repository import SQLAlchemyDeviceRepository
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
 
 router = APIRouter()
+logger = structlog.get_logger(__name__)
 
 
 def get_service(session=Depends(get_session, scope="function")) -> DeviceService:
@@ -23,6 +26,7 @@ async def register_device(
     device: DeviceCreate,
     service: DeviceService = Depends(get_service, scope="function"),
 ):
+    logger.info("device_registration_requested", device_id=safe_device_id(device.device_id))
     return service.register(device)
 
 
