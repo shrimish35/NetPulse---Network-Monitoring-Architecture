@@ -9,6 +9,7 @@ import app.db.models
 from app.db.database import Base, engine
 from app.logging_config import configure_logging, safe_device_id
 from app.request_id import RequestIDMiddleware
+from app.routes.analytics import router as analytics_router
 from app.routes.devices import router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
 
@@ -22,6 +23,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="NetPulse", version="1.0.0", lifespan=lifespan)
 app.include_router(router)
+app.include_router(analytics_router)
 
 
 @app.exception_handler(DeviceAlreadyExistsError)

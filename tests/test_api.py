@@ -193,12 +193,97 @@ def test_device_registration_requires_name_and_defaults_status(client):
 
 def test_openapi_contract(client):
     schema = client.get("/openapi.json").json()
-    assert sum(len(methods) for methods in schema["paths"].values()) == 8
+    assert sum(len(methods) for methods in schema["paths"].values()) == 9
+    assert "/analytics/devices" in schema["paths"]
     assert "/devices/summary" in schema["paths"]
     assert "404" in schema["paths"]["/devices/{device_id}/probe"]["get"]["responses"]
     assert "409" in schema["paths"]["/devices"]["post"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}"]["get"]["responses"]
     assert "404" in schema["paths"]["/devices/{device_id}/status"]["patch"]["responses"]
+
+
+def test_analytics_endpoint_returns_alert_workflow_and_request_id(client):
+    router = {
+        "device_id": "RTR-ANALYTICS-1",
+        "name": "Analytics Router",
+        "device_type": "router",
+        "ip_address": "192.168.70.1",
+        "status": "online",
+    }
+    switch = {
+        "device_id": "SW-ANALYTICS-1",
+        "name": "Analytics Switch",
+        "device_type": "switch",
+        "ip_address": "192.168.70.2",
+        "status": "online",
+    }
+    assert client.post("/devices", json=router).status_code == 201
+    assert client.post("/devices", json=switch).status_code == 201
+    assert client.patch(
+        "/devices/RTR-ANALYTICS-1/status", json={"status": "offline"}
+    ).status_code == 200
+    assert client.patch(
+        "/devices/RTR-ANALYTICS-1/status", json={"status": "online"}
+    ).status_code == 200
+    assert client.patch(
+        "/devices/RTR-ANALYTICS-1/status", json={"status": "offline"}
+    ).status_code == 200
+
+    response = client.get(
+        "/analytics/devices",
+        headers={"X-Request-ID": "lab-h7-analytics"},
+    )
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "lab-h7-analytics"
+    analytics = response.json()
+    assert (
+        analytics["total_devices"],
+        analytics["online_devices"],
+        analytics["offline_devices"],
+    ) == (2, 1, 1)
+    assert analytics["devices_by_type"] == [
+        {
+            "device_type": "router",
+            "total_devices": 1,
+            "online_devices": 0,
+            "offline_devices": 1,
+        },
+        {
+            "device_type": "switch",
+            "total_devices": 1,
+            "online_devices": 1,
+            "offline_devices": 0,
+        },
+    ]
+    assert analytics["total_alerts"] == 2
+    assert {
+        row["device_id"]: row["alert_count"]
+        for row in analytics["alert_counts_by_device"]
+    } == {"RTR-ANALYTICS-1": 2, "SW-ANALYTICS-1": 0}
+    assert analytics["repeated_alert_devices"] == [
+        {
+            "device_id": "RTR-ANALYTICS-1",
+            "device_name": "Analytics Router",
+            "alert_count": 2,
+        }
+    ]
+    assert analytics["latest_alerts"][0]["device_id"] == "RTR-ANALYTICS-1"
+    assert analytics["latest_alerts"][0]["alert_id"] == 2
+
+
+def test_analytics_endpoint_returns_empty_aggregates(client):
+    response = client.get("/analytics/devices")
+    assert response.status_code == 200
+    assert response.json() == {
+        "total_devices": 0,
+        "online_devices": 0,
+        "offline_devices": 0,
+        "devices_by_type": [],
+        "total_alerts": 0,
+        "alert_counts_by_device": [],
+        "repeated_alert_devices": [],
+        "latest_alerts": [],
+    }
 
 
 def test_request_id_is_generated_validated_and_returned(client):

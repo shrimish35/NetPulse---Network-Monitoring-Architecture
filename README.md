@@ -363,6 +363,82 @@ backend CORS configuration to verify; provide the existing Hands-on 5 frontend
 files to continue the Add Device form and search/filter UI without replacing
 the project.
 
+## Day Seven: Advanced SQLite Analytics
+
+`GET /analytics/devices` is a read-only endpoint backed by the existing
+`devices` table (`device_id`, `name`, `device_type`, `ip_address`, `status`)
+and `alerts` table (`id`, `device_id`, `message`, `timestamp`). The database
+does not declare an alert foreign key; analytics joins on the shared
+`device_id` column. The response includes device totals and per-type status
+counts, total alerts, alert counts for every device (including zero-alert
+devices), repeated-alert devices, and the latest alert per device (up to 10
+devices).
+
+The SQLAlchemy queries use conditional `COUNT`/`SUM` aggregation and AND/OR
+predicates for grouped device status, a LEFT OUTER JOIN for zero-alert devices,
+INNER JOINs for repeated and latest alerts, `GROUP BY`, `HAVING COUNT(...) > 1`,
+`ORDER BY`, and a `ROW_NUMBER()` latest-alert subquery. The endpoint preserves
+the existing SQLite database and request-ID middleware.
+
+### Hands-on 7 Alert Demo
+
+Before writing demo alerts, the seeder creates a timestamped SQLite backup in
+the project root. On this run, the pre-seed backup was
+`netpulse.db-h7-20261204T043929491105Z.bak` (ignored by Git). The first seed
+inserted four `DEMO-H7:` alerts (IDs 3-6); the second inserted zero. Two alerts
+reference the same existing router, while the other two reference existing
+switch and server devices. The two pre-existing alerts (IDs 1-2) and all device
+rows were preserved.
+
+Run the idempotent seed or remove only these clearly marked demo alerts with:
+
+```bash
+python scripts/seed_demo_alerts.py
+python scripts/seed_demo_alerts.py
+python scripts/seed_demo_alerts.py --cleanup
+```
+
+Every seed or cleanup run backs up `netpulse.db` first. Cleanup matches only
+messages beginning `DEMO-H7:`; running the seed again restores the four demo
+records. The script selects existing router, switch, and server devices and
+never creates or changes device rows.
+
+### Verified Analytics Output
+
+The live database returned 19 devices (13 online, 6 offline), six total alerts,
+and one repeated-alert device with two alerts. Per-type counts were:
+
+| Type | Total | Online | Offline |
+| --- | ---: | ---: | ---: |
+| Router | 8 | 4 | 4 |
+| Server | 5 | 4 | 1 |
+| Switch | 6 | 5 | 1 |
+
+The repeated-alert result was:
+
+```json
+[
+  {
+    "device_id": "DEMO-BRANCH-ROUTER-02",
+    "device_name": "Branch-Router-02",
+    "alert_count": 2
+  }
+]
+```
+
+Live `GET /analytics/devices` response:
+
+![Hands-on 7 live analytics API response](docs/screenshots/hands-on-7-analytics-api.png)
+
+SQLite's query plan scans the device primary-key index and uses an automatic
+transient covering index on `alerts.device_id` for the LEFT JOIN. The latest
+alert window query scans the small alerts table and uses temporary B-trees for
+window/order operations. With only six alert rows, a permanent index was not
+justified. After seeding, `PRAGMA integrity_check` returned `ok` and the full
+test suite passed (36 passed, one existing Starlette/httpx deprecation warning).
+Frontend analytics remains pending until the existing React files are
+available.
+
 ## Tests and architecture
 
 ```bash

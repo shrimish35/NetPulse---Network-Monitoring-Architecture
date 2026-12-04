@@ -56,3 +56,35 @@ class AlertResponse(BaseModel):
     device_id: str
     message: str
     timestamp: datetime
+
+
+class DeviceTypeAnalytics(BaseModel):
+    device_type: str
+    total_devices: int
+    online_devices: int
+    offline_devices: int
+
+
+class DeviceAlertAnalytics(BaseModel):
+    device_id: str
+    device_name: str
+    alert_count: int
+
+
+class LatestAlertAnalytics(BaseModel):
+    alert_id: int
+    device_id: str
+    device_name: str
+    message: str
+    timestamp: datetime
+
+
+class DeviceAnalytics(BaseModel):
+    total_devices: int
+    online_devices: int
+    offline_devices: int
+    devices_by_type: list[DeviceTypeAnalytics]
+    total_alerts: int
+    alert_counts_by_device: list[DeviceAlertAnalytics]
+    repeated_alert_devices: list[DeviceAlertAnalytics]
+    latest_alerts: list[LatestAlertAnalytics]
