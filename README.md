@@ -312,6 +312,21 @@ back from SQLite, and confirmed a duplicate request returns 409. This is an
 additional persisted lab device; earlier records and Hands-on 5 seed data were
 preserved.
 
+Verified registration response (the `status` field was omitted from the
+request, so the API applied its `online` default):
+
+```text
+POST /devices -> 201 Created
+X-Request-ID: lab-h6-register-106
+{"device_id":"RTR-106","name":"Chennai-Edge-Router","device_type":"router","ip_address":"192.168.80.10","status":"online"}
+
+GET /devices/RTR-106 -> 200 OK
+{"device_id":"RTR-106","name":"Chennai-Edge-Router","device_type":"router","ip_address":"192.168.80.10","status":"online"}
+
+POST /devices (same device ID) -> 409 Conflict
+{"detail":"Device RTR-106 already exists"}
+```
+
 `GET /devices` supports combined `search`, `status`, and `device_type` filters,
 along with the existing `limit` and `offset` behavior. Examples include
 `/devices?search=Chennai`, `/devices?status=offline`,
@@ -319,10 +334,25 @@ along with the existing `limit` and `offset` behavior. Examples include
 `/devices?status=online&device_type=router`. A search with no matches returns
 an empty JSON list.
 
+Verified search output for `GET /devices?search=Chennai`:
+
+```json
+[
+  {
+    "device_id": "RTR-106",
+    "name": "Chennai-Edge-Router",
+    "device_type": "router",
+    "ip_address": "192.168.80.10",
+    "status": "online"
+  }
+]
+```
+
+![Hands-on 6 live device search API response](docs/screenshots/hands-on-6-search-output.png)
+
 The backend tests cover required fields, status defaults, type/IP validation,
 duplicate handling, filters, and pagination. The full suite result for this
-checkpoint is recorded as 31 passed with one existing Starlette/httpx
-deprecation warning.
+checkpoint is 31 passed with one existing Starlette/httpx deprecation warning.
 
 ### React Checkpoint
 
