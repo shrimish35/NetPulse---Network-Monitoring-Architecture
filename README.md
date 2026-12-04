@@ -132,11 +132,23 @@ The demo prints Create, Read, Update, and Delete operations and removes its
 temporary database when it exits. Pytest also uses temporary SQLite files and
 does not modify `netpulse.db`.
 
-## Day Four: Structured Logging and Request Tracing
+## Day Four: Hands-on 4 - Structured Logging and Request Tracing
+
+**Objective:** Add safe JSON application logs and one request ID across the
+FastAPI request lifecycle so an engineer can follow a device operation through
+the route, service, and response without logging request bodies or secrets.
+
+This task keeps the existing routes, SQLite database, SQLAlchemy session
+commit/rollback boundary, `DeviceRepository` protocol, status codes, and
+online-to-offline alert rule unchanged. It adds `structlog`, request-ID
+middleware, workflow events, request completion timing, safe domain-error
+logging, and a sensitive-field redaction safety net.
 
 Application events are emitted as one JSON object per line. Each HTTP request
 uses a validated `X-Request-ID` value or receives a generated UUID, and the same
 ID is returned in the response header and included in request-scoped events.
+Accepted client IDs are 1-64 characters containing only letters, numbers,
+underscores, or hyphens; other values are replaced with a generated ID.
 The request ID identifies a request; `device_id` identifies the device involved
 in a business event.
 
@@ -169,6 +181,58 @@ Use a safe, short `X-Request-ID` when supplying one manually.
 The application still uses synchronous SQLAlchemy calls from async route
 handlers. A database call can briefly occupy the event loop; production
 workloads should use synchronous route handlers or an async database driver.
+
+### Run the Hands-on
+
+Install the requirements and start the API from the project root:
+
+```bash
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload
+```
+
+Use a fresh device ID because the SQLite data persists. The following example
+registers a router, changes it offline with a supplied request ID, and checks
+the response header and alert:
+
+```bash
+curl -i -X POST "http://127.0.0.1:8000/devices" \
+  -H "Content-Type: application/json" \
+  -d '{"device_id":"RTR-401","name":"Branch Router","device_type":"router","ip_address":"192.168.10.41","status":"online"}'
+
+curl -i -X PATCH "http://127.0.0.1:8000/devices/RTR-401/status" \
+  -H "Content-Type: application/json" \
+  -H "X-Request-ID: lab-trace-401" \
+  -d '{"status":"offline"}'
+
+curl "http://127.0.0.1:8000/alerts"
+curl "http://127.0.0.1:8000/devices/summary"
+curl "http://127.0.0.1:8000/devices/RTR-401/probe"
+```
+
+The PATCH response must include `X-Request-ID: lab-trace-401`. In the Uvicorn
+console, find `device_status_changed`, `offline_alert_created`, and
+`request_completed` with that same ID. Repeat the PATCH: it must not create
+another alert. If `RTR-401` already exists, substitute a different unused ID
+consistently in the commands.
+
+### Hands-on 4 Checks
+
+- `GET /health`, device listing, summary, alerts, and probe remain available.
+- Generated and accepted request IDs are returned in response headers; invalid
+  client IDs are replaced and never logged.
+- Handled 404 and 409 errors retain their existing response bodies and status
+  codes while producing one safe warning each; validation errors remain 422.
+- A repeated offline update does not create a duplicate alert, and request
+  completion is logged once with method, path, status, and duration.
+- The fake-token redaction test masks sensitive keys while preserving safe
+  fields. Tests use temporary SQLite databases and do not modify `netpulse.db`.
+
+Run the full verification suite with:
+
+```bash
+python -m pytest -q
+```
 
 ### Output Screenshots
 
